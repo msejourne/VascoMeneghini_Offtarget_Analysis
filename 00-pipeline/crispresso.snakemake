@@ -1,0 +1,110 @@
+import re
+import os
+from glob import glob
+import pandas as pd
+from snakemake.utils import validate
+
+### RUN in crispresso folder
+# snakemake -s 00-pipeline/crispresso.snakemake -k -j 20 --use-conda --conda-prefix ./env --conda-frontend mamba
+
+## Load the sample information files as a TSV file. 'sampleName' column is mandatory
+samples = pd.read_table("sampleInfo.txt", sep="\t").set_index("sampleName", drop=False)
+
+########################################
+# RULE ALL — cible finale du pipeline
+########################################
+rule all:
+    input:
+        #expand("{sample}/fastqc_raw/{sample}_R1_fastqc.html", sample=samples["sampleName"]),
+        expand("{sample}/fastqc_raw/.done", sample=samples["sampleName"]),
+        expand("{sample}/fastqc_trimmed/{sample}_trimmed_R1_fastqc.html", sample=samples["sampleName"]),
+        expand("{sample}/CRISPResso_on_{sample}.html", sample=samples["sampleName"])
+
+########################################
+# Step 1 - FastQC on raw fastq files 
+########################################
+
+rule fastqc_raw:
+    input:
+        R1=lambda wildcards: samples["R1_file"][wildcards.sample], 
+        R2=lambda wildcards: samples["R2_file"][wildcards.sample]
+    output:
+        #html_R1="{sample}/fastqc_raw/samples["R1_file"][wildcards.sample]_fastqc.html",
+        #html_R2="{sample}/fastqc_raw/samples["R2_file"][wildcards.sample]_fastqc.html",
+        #zip_R1="{sample}/fastqc_raw/samples["R1_file"][wildcards.sample]_fastqc.zip",
+        #zip_R2="{sample}/fastqc_raw/samples["R2_file"][wildcards.sample]_fastqc.zip"
+        done=touch("{sample}/fastqc_raw/.done")
+    conda: "../00-pipeline/fastqc_cutadapt.yaml"
+    threads: 2
+    log: "{sample}/fastqc_raw/{sample}_fastqc_raw.log"
+    shell: """
+        fastqc -t {threads} -o {wildcards.sample}/fastqc_raw/ {input.R1} {input.R2} > {log} 2>&1
+    """
+
+########################################
+# Step 2 - Trimming with Cutadapt
+########################################
+rule trimAdaptors:
+    input:
+        R1=lambda wildcards: samples["R1_file"][wildcards.sample],
+        R2=lambda wildcards: samples["R2_file"][wildcards.sample]
+    output:
+        R1="{sample}/{sample}_trimmed_R1.fastq.gz",
+        R2="{sample}/{sample}_trimmed_R2.fastq.gz"
+    conda: "../00-pipeline/fastqc_cutadapt.yaml"
+    threads: 4
+    log: "{sample}/{sample}_trimmed.log"
+    params:
+        primer_fwd=lambda wildcards: samples["Primer_Forward"][wildcards.sample],
+        primer_rev=lambda wildcards: samples["Primer_Reverse"][wildcards.sample]
+    shell: """
+        cutadapt -j {threads} -q 10 -g "{params.primer_fwd};o=12;e=0.15;noindels" -G "{params.primer_rev};o=12;e=0.15;noindels" --action=retain --discard-untrimmed --pair-filter=any -o {output.R1} -p {output.R2} {input.R1} {input.R2} > {log} 2>&1
+    """
+
+########################################
+# Step 3 — FastQC on trimmed fastq files
+########################################
+rule fastqc_trimmed:
+    input:
+        R1=rules.trimAdaptors.output.R1,
+        R2=rules.trimAdaptors.output.R2
+    output:
+        html_R1="{sample}/fastqc_trimmed/{sample}_trimmed_R1_fastqc.html",
+        html_R2="{sample}/fastqc_trimmed/{sample}_trimmed_R2_fastqc.html",
+        zip_R1="{sample}/fastqc_trimmed/{sample}_trimmed_R1_fastqc.zip",
+        zip_R2="{sample}/fastqc_trimmed/{sample}_trimmed_R2_fastqc.zip"
+    conda: "../00-pipeline/fastqc_cutadapt.yaml"
+    threads: 2
+    log: "{sample}/fastqc_trimmed/{sample}_fastqc_trimmed.log"
+    shell: """
+        fastqc -t {threads} -o {wildcards.sample}/fastqc_trimmed/ {input.R1} {input.R2} > {log} 2>&1
+    """
+
+########################################
+# Step 4 - CRISPResso Run
+########################################
+rule crispresso:
+    input:
+        R1=rules.trimAdaptors.output.R1,
+        R2=rules.trimAdaptors.output.R2
+    output:
+        "{sample}/CRISPResso_on_{sample}.html"
+    conda: "../00-pipeline/crispresso.yaml"
+    threads: 4
+    params:
+        gRNA=lambda wildcards: samples["gRNA_seq"][wildcards.sample],
+        amplicon=lambda wildcards: samples["Amplicon_seq"][wildcards.sample],
+        gRNA_name=lambda wildcards: samples["gRNA_name"][wildcards.sample]
+    shell: """
+        CRISPResso -p {threads} -a {params.amplicon} \
+            --amplicon_min_alignment_score 45 \
+            --default_min_aln_score 50 \
+            -r1 {input.R1} -r2 {input.R2} \
+            -g {params.gRNA} \
+            -o {wildcards.sample} \
+            -n {wildcards.sample} \
+            -gn {params.gRNA_name} \
+            -w 5 \
+            --bam_output \
+            --exclude_bp_from_left 0 --exclude_bp_from_right 0
+    """

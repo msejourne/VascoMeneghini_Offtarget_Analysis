@@ -1,0 +1,32 @@
+$schema: "https://json-schema.org/draft-07/schema#"
+description: Sample list datasheet
+properties:
+  sampleName:
+    type: string
+    description: sample name/identifier
+  R1_file: 
+    type: string
+  R2_file:
+    type: string
+  gRNA_name:
+    type: string
+    description: name of gRNA
+  gRNA_seq:
+    type: string
+  Amplicon_seq:
+    type: string
+  Primer_Forward:
+    type: string
+  Primer_Reverse:
+    type: string
+
+
+required:
+  - sampleName
+  - R1_file
+  - R2_file
+  - gRNA_name
+  - gRNA_seq
+  - Amplicon_seq
+  - Primer_Forward
+  - Primer_Reverse
