@@ -46,6 +46,7 @@ HTML reports and alignment files
 # How to run it ? 
 
 ## Repository structure
+```text
 ├── 00-pipeline
 │   ├── crispresso.snakemake
 │   ├── crispresso.yaml
@@ -64,7 +65,7 @@ HTML reports and alignment files
 │   ├── Sample3_R2.fastq.gz
 │   ├── Sample4_R1.fastq.gz
 │   ├── Sample4_R2.fastq.gz
-
+```
 ### Description
 
 - **crispresso.snakemake**: Snakemake workflow.
